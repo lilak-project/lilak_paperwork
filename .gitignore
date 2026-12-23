@@ -1,0 +1,11 @@
+node_modules/
+dist/
+__pycache__/
+*.pyc
+.port
+.pid
+.DS_Store
+*.log
+# run outside the portal, the data sits beside the code
+data/
+backend/data/

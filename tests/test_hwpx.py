@@ -1,0 +1,95 @@
+"""reports: the trip forms filled — every token gone, rows as many as given, photos in.
+
+    python3 tests/test_hwpx.py
+"""
+import io
+import re
+import sys
+import unittest
+import zipfile
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(HERE / "backend"))
+import hwpx  # noqa: E402
+import values  # noqa: E402
+
+JPEG = bytes.fromhex(  # a 1×1 picture
+    "ffd8ffe000104a46494600010100000100010000ffdb004300080606070605080707070909080a0c140d0c0b0b0c1912130f141d1a1f1e1d1a1c1c"
+    "20242e2720222c231c1c2837292c30313434341f27393d38323c2e333432ffc0000b080001000101011100ffc4001f000001050101010101010000"
+    "0000000000000102030405060708090a0bffc400b5100002010303020403050504040000017d01020300041105122131410613516107227114328191"
+    "a1082342b1c11552d1f02433627282090a161718191a25262728292a3435363738393a434445464748494a535455565758595a636465666768696a"
+    "737475767778797a838485868788898a92939495969798999aa2a3a4a5a6a7a8a9aab2b3b4b5b6b7b8b9bac2c3c4c5c6c7c8c9cad2d3d4d5d6d7d8"
+    "d9dae1e2e3e4e5e6e7e8e9eaf1f2f3f4f5f6f7f8f9faffda0008010100003f00fbd3ffd9")
+
+TRIP = {"title": "시험 출장", "start": "2026-10-18", "end": "2026-10-24", "country": "일본",
+        "institution": "RIKEN", "traveller": "홍길동", "position": "선임연구원", "purposes": ["하나", "둘"],
+        "itin": [{"from": "2026-10-18", "text": "출국", "note": "대중교통 및 항공"}, {"from": "2026-10-19", "to": "2026-10-23", "text": "학회"},
+                 {"from": "2026-10-24", "text": "귀국"}],
+        "detail": [{"from": "2026-10-18", "lines": "출국\n숙소"}, {"from": "2026-10-19", "to": "2026-10-23", "tfrom": "09:00", "lines": "학회"}]}
+
+
+def text_of(doc: bytes) -> str:
+    z = zipfile.ZipFile(io.BytesIO(doc))
+    return "".join(z.read(n).decode("utf-8") for n in z.namelist() if re.fullmatch(r"Contents/section\d+\.xml", n))
+
+
+def rows_of(xml: str, first_cell: str) -> int:
+    """rowCnt of the table whose text holds first_cell."""
+    for m in re.finditer(r'<hp:tbl [^>]*rowCnt="(\d+)"', xml):
+        end = xml.find("</hp:tbl>", m.start())
+        if first_cell in re.sub(r"<[^>]+>", "", xml[m.start():end]):
+            return int(m.group(1))
+    return -1
+
+
+class Fill(unittest.TestCase):
+    def make(self, kind, rec, photos=None):
+        return hwpx.fill((HERE / "templates" / f"{kind}.hwpx").read_bytes(), values.values({**rec, "kind": kind}), photos)
+
+    def test_plan(self):
+        doc = self.make("trip_plan", {**TRIP, "needs": "필요\n둘째", "prior": [{"period": "6월", "who": "홍길동", "places": "일본/RIKEN", "purposes": "실험"}]})
+        xml = text_of(doc)
+        self.assertNotIn("{{", xml, "every token is filled")
+        for s in ("시험 출장 관련 국외출장 계획(안)", "1. 하나", "2026년 10월 18일 - 2026년 10월 24일 (6박 7일)",
+                  "10월 19일(월요일)", "~10월 23일(금요일)", "5일", "∘출국", "6:00", "~18:00", "9:00", "일본/RIKEN"):
+            self.assertIn(s, xml)
+        self.assertEqual(rows_of(xml, "숙박"), 1 + 3, "the itinerary has a row per entry")
+        self.assertNotIn("markpenBegin", xml)
+        self.assertNotIn("linesegarray", xml)
+
+    def test_report_with_photos(self):
+        doc = self.make("trip_report", {**TRIP, "actLines": "가\n나", "insights": "# 묶음\n하나\n\n# 둘째\n둘", "flightOut": "KE1"},
+                        [{"data": JPEG, "w": 4, "h": 3}, {"data": JPEG, "w": 3, "h": 4}, {"data": JPEG, "w": 4, "h": 3}])
+        z = zipfile.ZipFile(io.BytesIO(doc))
+        self.assertEqual(z.namelist()[0], "mimetype")
+        self.assertEqual(z.getinfo("mimetype").compress_type, zipfile.ZIP_STORED)
+        xml = text_of(doc)
+        self.assertNotIn("{{", xml)
+        self.assertEqual(len(re.findall(r'<hp:pic id="19\d{8}"', xml)), 3, "three new pictures (the logos stay)")
+        hpf = z.read("Contents/content.hpf").decode()
+        for ref in re.findall(r'binaryItemIDRef="(image\d+)"', xml):
+            self.assertIn(f'id="{ref}"', hpf, "every picture is in the manifest")
+            self.assertIn(f"BinData/{ref}.jpg", z.namelist())
+        self.assertIn("2026년 10월 18일 ∼ 10월 24일 (6박 7일)", xml)
+        self.assertNotIn("MEMO", xml, "the form's memos are taken out")
+        self.assertEqual(rows_of(xml, "숙박"), 1 + 3)
+        self.assertNotIn("<hp:t>*</hp:t>", xml, "비고 without the form's footnote mark")
+
+    def test_one_photo_is_half_wide(self):
+        xml = text_of(self.make("trip_report", TRIP, [{"data": JPEG, "w": 3, "h": 4}]))
+        w = int(re.search(r'<hp:pic id="19\d{8}".*?<hp:sz width="(\d+)"', xml, re.S).group(1))
+        self.assertLess(w, 25000, "a lone photo takes half the cell, not all of it")
+
+    def test_photo_size_not_a_number(self):
+        xml = text_of(self.make("trip_report", TRIP, [{"data": JPEG, "w": "abc", "h": None}]))
+        self.assertIn("<hp:pic", xml)
+
+    def test_no_photos_no_rows(self):
+        xml = text_of(self.make("trip_report", {**TRIP, "itin": [], "detail": []}))
+        self.assertNotIn("{{", xml)
+        self.assertEqual(rows_of(xml, "숙박"), 1, "no entries: the header alone")
+
+
+if __name__ == "__main__":
+    unittest.main()

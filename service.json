@@ -1,0 +1,34 @@
+{
+  "kind": "rack",
+  "mode": "managed",
+  "visibility": 3,
+  "start": {
+    "cmd": "sh /app/lilak_rack/paperwork/portal-serve.sh {port}",
+    "cwd": "/app/lilak_rack/paperwork",
+    "env": {}
+  },
+  "health": "/",
+  "entry": "/",
+  "url": null,
+  "token": null,
+  "identity": {
+    "accepts_portal_token": true,
+    "link_by": "email"
+  },
+  "capabilities": {
+    "multi_project": true,
+    "import_export": false,
+    "tags": true
+  },
+  "icon": "file-text",
+  "color": "#7c2d12",
+  "label": "paperwork",
+  "open": "panel",
+  "entry_project": "paperwork",
+  "autostart": [
+    "paperwork"
+  ],
+  "labels": {
+    "ko": "서류"
+  }
+}

@@ -1,0 +1,48 @@
+/* the one red here: the rack's danger colour where a theme sets it */
+:root { --rp-bad: var(--rk-danger, #b91c1c); }
+/* reports: the schedule tables, the photos (RACK tokens only) */
+.rp-sched { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.rp-entry { border: 1px solid var(--rk-mute); padding: 4px 8px 8px; display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.rp-head { display: flex; gap: 4px; align-items: center; }
+.rp-head b { font-weight: 600; margin-right: 6px; }
+.rp-head .rl-btn { padding: 0 6px; }
+.rp-line { display: flex; flex-wrap: wrap; gap: 4px 8px; min-width: 0; }
+.rp-cell { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.rp-lab { color: var(--rk-dim); font-size: var(--fs-small); }
+.rp-cell .rl-in { box-sizing: border-box; width: 100%; min-width: 0; }
+.rl-in.rp-auto { resize: none; overflow: hidden; font: inherit; line-height: 1.4; height: auto; padding-top: 3px; padding-bottom: 3px; box-sizing: border-box; vertical-align: top; }
+.rp-choice { display: block; }
+.rp-choice .rl-in { width: 100%; }
+.rp-under { display: flex; gap: 8px; align-items: center; margin-top: 4px; flex-wrap: wrap; }
+.rp-photos { display: flex; flex-direction: column; gap: 10px; flex: 1 1 100%; min-width: 0; max-width: 820px; }
+.rp-photo-grid { display: flex; flex-wrap: wrap; gap: 10px; }
+.rp-photos figure { margin: 0; width: 240px; border: 1px solid var(--rk-edge); background: var(--rk-panel); }
+.rp-photos img { display: block; width: 100%; height: 180px; object-fit: cover; cursor: zoom-in; }
+.rp-photos figcaption { display: flex; gap: 4px; padding: 3px; justify-content: flex-end; }
+.rp-drop { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; min-height: 120px;
+  border: 2px dashed var(--rk-edge); background: var(--rk-panel); color: var(--rk-ink); font: inherit; cursor: pointer; }
+.rp-drop:hover, .rp-drop.rp-over { border-color: var(--rk-ink); }
+.rp-drop:disabled { cursor: progress; opacity: .7; }
+.rp-wrap { flex: 1 1 100%; min-width: 0; max-width: 820px; }
+.rp-sched > .rl-btn { align-self: flex-start; }
+.rp-fromplan { display: flex; gap: 6px; align-items: center; flex: 1 1 100%; min-width: 0; max-width: 820px; }
+.rp-fromplan .lk-select { flex: 1 1 auto; min-width: 0; max-width: 100%; overflow: hidden; }
+.rp-fromplan .lk-select > span:not(.lk-select-caret) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.rp-textrows { flex: 1 1 100%; min-width: 0; max-width: 820px; align-items: stretch; }
+.rp-textrows > .rl-btn { align-self: flex-start; }
+.rp-textrows .rl-rrow { flex-wrap: nowrap; align-items: flex-start; }
+.rp-textrows .rp-auto { flex: 1 1 auto; min-width: 0; }
+.rp-entry.rp-bad { border-color: var(--rp-bad); background: color-mix(in srgb, var(--rp-bad) 6%, transparent); }
+.rp-why { color: var(--rp-bad); font-size: var(--fs-small); margin-left: 6px; }
+/* the lines between fields, a step stronger than the kit's: this form is long */
+.rl-rec > .rl-fl, .rl-rec > .rl-fv { border-top-color: var(--rk-edge); }
+/* ×, boxed like the arrows beside it */
+.rl-btn.rp-x { padding: 0 6px; }
+.rl-btn.rp-x:hover { color: var(--rp-bad); border-color: var(--rp-bad); }
+/* a purchase: its papers, its state */
+.rp-papers { flex: 1 1 100%; min-width: 0; max-width: 820px; }
+.rp-drop.rp-drop-slim { min-height: 56px; border-width: 1px; }
+.rp-state { white-space: nowrap; }
+.rp-s-late { color: var(--rp-bad); font-weight: 600; }
+.rp-s-received { font-weight: 600; }
+.rp-s-inspected { color: var(--rk-dim); }

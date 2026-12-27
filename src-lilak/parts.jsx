@@ -1,12 +1,13 @@
 import './strings.js'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { tr } from 'lilak-ui/i18n.jsx'
-import Select from 'lilak-ui/components/Select.jsx'
+import Select, { Combo } from 'lilak-ui/components/Select.jsx'
 import Lightbox from 'lilak-ui/components/Lightbox.jsx'
-import { PORTAL_BASE, authHeaders, uploadUrl, uploadFile, typeOf, remoteDoc } from 'racklist'
-import { fromActivity, untouched, blanksFrom, planFor } from './activity.js'
+import { PORTAL_BASE, authHeaders, uploadUrl, uploadFile, typeOf, remoteDoc, IconButton, meClass } from 'racklist'
+import { blank, fromActivity, untouched, blanksFrom, planOf } from './activity.js'
 import { parse, addDays, daysBetween, brokenDates } from './dates.js'
-import { isPlan, isTrip, webAddress } from './purchase.js'
+import { MANY, isTrip, webAddress } from './purchase.js'
+import { RackX, Ico } from 'racklist/iconbutton.jsx'
 
 /**
  * The editors a report needs beyond the kit's fields: the two schedule tables, the
@@ -61,7 +62,7 @@ export function TextRows({ value, onChange, field }) {
         <div key={i} className="rl-rrow">
           <AutoText oneLine value={v} placeholder={field.placeholder}
             onChange={(t) => onChange(rows.map((x, j) => (j === i ? t : x)))} />
-          <button type="button" className="rl-btn rp-x" title={tr('rp_remove_row')} onClick={() => onChange(rows.filter((_, j) => j !== i))}>×</button>
+          <RackX title={tr('rp_remove_row')} onClick={() => onChange(rows.filter((_, j) => j !== i))} />
         </div>
       ))}
       <button type="button" className="rl-btn" onClick={() => onChange([...rows, ''])}>{`+ ${field.label || ''}`}</button>
@@ -73,11 +74,8 @@ export function TextRows({ value, onChange, field }) {
 export function Suggest({ value, onChange, field, ctx }) {
   const said = [...new Set((ctx.doc?.reports || []).map((r) => String(r[field.k] || '').trim()).filter(Boolean))].sort()
   return (
-    <>
-      <input className="rl-in" style={{ width: '100%', maxWidth: field.width }} list={`rp-said-${field.k}`} value={value || ''}
-        placeholder={field.placeholder} onChange={(e) => onChange(e.target.value)} />
-      <datalist id={`rp-said-${field.k}`}>{said.map((o) => <option key={o} value={o} />)}</datalist>
-    </>
+    <Combo className="rl-in" style={{ width: '100%', maxWidth: field.width }} value={value || ''} options={said}
+      placeholder={field.placeholder} onChange={onChange} />
   )
 }
 
@@ -94,12 +92,11 @@ function Cell({ col, value, row, onChange, auto }) {
     // a pick of the usual words, or anything typed
     return (
       <span className="rp-choice" style={st}>
-        <input className="rl-in" list={`rp-${col.k}`} value={value || ''} placeholder={col.placeholder} onChange={(e) => onChange(e.target.value)} />
-        <datalist id={`rp-${col.k}`}>{(col.options || []).map((o) => <option key={o} value={o} />)}</datalist>
+        <Combo className="rl-in" value={value || ''} placeholder={col.placeholder} options={col.options || []} onChange={onChange} />
       </span>
     )
   }
-  return <input className="rl-in" style={st} value={value || ''} placeholder={auto ?? col.placeholder}
+  return <input className={`rl-in${col.person ? meClass(value) : ''}`} style={st} value={value || ''} placeholder={auto ?? col.placeholder}
     onChange={(e) => onChange(e.target.value)} title={auto ? tr('rp_auto_hint', auto) : undefined} />
 }
 
@@ -149,9 +146,9 @@ export function ScheduleRows({ value, onChange, cols, autos }) {
           className={`rp-entry${bad.has(i) ? ' rp-bad' : ''}`}>
           <div className="rp-head">
             <b>{tr('rp_entry', i + 1)}</b>
-            <button type="button" className="rl-btn" disabled={i === 0} title={tr('rp_up')} onClick={() => move(i, -1)}>↑</button>
-            <button type="button" className="rl-btn" disabled={i === rows.length - 1} title={tr('rp_down')} onClick={() => move(i, 1)}>↓</button>
-            <button type="button" className="rl-btn rp-x" title={tr('rp_remove_row')} onClick={() => drop(i)}>×</button>
+            <button type="button" className="rl-btn rl-key" disabled={i === 0} title={tr('rp_up')} onClick={() => move(i, -1)}><Ico name="arrow-up" /></button>
+            <button type="button" className="rl-btn rl-key" disabled={i === rows.length - 1} title={tr('rp_down')} onClick={() => move(i, 1)}><Ico name="arrow-down" /></button>
+            <RackX title={tr('rp_remove_row')} onClick={() => drop(i)} />
             {bad.has(i) && <span className="rp-why">{tr('rp_dates_broken')}</span>}
           </div>
           {lines.map((line, n) => (
@@ -192,8 +189,9 @@ export const detailFrom = (itin) => (itin || []).map((r) => ({ from: r.from, to:
 const MAX = 1600   // px on the long side: sharp on a printed page, ~300 KB each
 
 /** A picture made upright and small, as a JPEG. */
-async function shrink(file, max = MAX) {
+export async function shrink(file, max = MAX) {
   const bmp = await createImageBitmap(file, { imageOrientation: 'from-image' })
+    .catch(() => { throw new Error(tr('rp_photo_unread')) })   // an iPhone's HEIC outside Safari
   const k = Math.min(1, max / Math.max(bmp.width, bmp.height))
   const w = Math.round(bmp.width * k), h = Math.round(bmp.height * k)
   const cv = document.createElement('canvas')
@@ -203,18 +201,26 @@ async function shrink(file, max = MAX) {
   return { blob, w, h }
 }
 
-export function Photos({ value, onChange, ctx }) {
+/** Under the first MANY of `n` things: the rest, and back. */
+const More = ({ n, all, setAll }) => n > MANY && (
+  <button type="button" className="rl-btn rp-more" aria-expanded={all} onClick={() => setAll(!all)}>
+    {all ? tr('rp_first_n', MANY) : tr('rp_all_n', n)}<span aria-hidden="true"><Ico name={all ? 'caret-up' : 'caret-down'} /></span></button>)
+
+export function Photos({ value, onChange, ctx, hint = tr('rp_photo_hint') }) {
   const list = Array.isArray(value) ? value : []
   const pick = useRef(null)
   const [busy, setBusy] = useState(0)
   const [over, setOver] = useState(false)
   const [at, setAt] = useState(-1)
+  const [all, setAll] = useState(false)
   // the list as it is now: a removal or a move while photos go up must survive their arrival
   const now = useRef(list)
   now.current = list
+  // one more under the area as soon as it is up; `now` moves at once, the next may land before a render
+  const put = (it) => { now.current = [...now.current, it]; onChange(now.current) }
   const add = async (picked) => {
-    const files = [...(picked || [])].filter((f) => f.type.startsWith('image/'))
-    const got = []
+    const files = [...(picked || [])].filter((f) => f.type.startsWith('image/') || /\.hei[cf]$/i.test(f.name))
+    setAll(true)              // the new ones come last: seen as they arrive
     setBusy(files.length)
     for (const f of files) {
       try {
@@ -224,32 +230,32 @@ export function Photos({ value, onChange, ctx }) {
           method: 'POST', body: blob, headers: { 'Content-Type': 'image/jpeg', ...authHeaders() } })
         const up = await r.json().catch(() => ({}))
         if (!r.ok) throw new Error(up.detail || r.status)
-        got.push({ id: up.id, name: up.name, w, h })
+        put({ id: up.id, name: up.name, w, h })
       } catch (err) { ctx.say?.(tr('rp_photo_failed', f.name, String(err.message || err))) }
       setBusy((n) => n - 1)
     }
-    if (got.length) onChange([...now.current, ...got])
   }
   const move = (i, d) => { const n = [...list]; [n[i], n[i + d]] = [n[i + d], n[i]]; onChange(n) }
   const drop = (e) => { e.preventDefault(); setOver(false); if (!busy) add(e.dataTransfer.files) }
   return (
     <div className="rp-photos">
-      {list.length > 0 && <div className="rp-photo-grid">{list.map((p, i) => (
-        <figure key={p.id}>
-          <img src={uploadUrl(p)} alt={p.name} title={tr('rp_photo_big')} onClick={() => setAt(i)} />
-          <figcaption>
-            <button type="button" className="rl-btn" disabled={i === 0} title={tr('rp_up')} onClick={() => move(i, -1)}>←</button>
-            <button type="button" className="rl-btn" disabled={i === list.length - 1} title={tr('rp_down')} onClick={() => move(i, 1)}>→</button>
-            <button type="button" className="rl-btn rp-x" title={tr('rp_remove_photo')} onClick={() => onChange(list.filter((_, j) => j !== i))}>×</button>
-          </figcaption>
-        </figure>
-      ))}</div>}
       <button type="button" className={`rp-drop${over ? ' rp-over' : ''}`} disabled={busy > 0} onClick={() => pick.current?.click()}
         onDragOver={(e) => { e.preventDefault(); setOver(true) }} onDragLeave={() => setOver(false)} onDrop={drop}>
         <b>{busy > 0 ? tr('rp_photo_busy', busy) : tr('rp_photo_drop')}</b>
-        <span className="rl-hint">{tr('rp_photo_hint')}</span>
+        <span className="rl-hint">{hint}</span>
       </button>
-      <input ref={pick} type="file" accept="image/*" multiple hidden onChange={(e) => { add(e.target.files); e.target.value = '' }} />
+      <input ref={pick} type="file" accept="image/*,.heic,.heif" multiple hidden onChange={(e) => { add(e.target.files); e.target.value = '' }} />
+      {list.length > 0 && <div className="rp-photo-grid">{(all ? list : list.slice(0, MANY)).map((p, i) => (
+        <figure key={p.id}>
+          <img src={uploadUrl(p)} alt={p.name} title={tr('rp_photo_big')} onClick={() => setAt(i)} />
+          <figcaption>
+            <button type="button" className="rl-btn rl-key" disabled={i === 0} title={tr('rp_up')} onClick={() => move(i, -1)}><Ico name="arrow-left" /></button>
+            <button type="button" className="rl-btn rl-key" disabled={i === list.length - 1} title={tr('rp_down')} onClick={() => move(i, 1)}><Ico name="arrow-right" /></button>
+            <RackX title={tr('rp_remove_photo')} onClick={() => onChange(list.filter((_, j) => j !== i))} />
+          </figcaption>
+        </figure>
+      ))}</div>}
+      <More n={list.length} all={all} setAll={setAll} />
       <Lightbox open={at >= 0 && at < list.length} src={list[at] ? uploadUrl(list[at]) : ''} alt={list[at]?.name}
         caption={list[at]?.name} index={at} count={list.length} onClose={() => setAt(-1)}
         onPrev={list.length > 1 ? () => setAt((i) => (i - 1 + list.length) % list.length) : undefined}
@@ -259,53 +265,78 @@ export function Photos({ value, onChange, ctx }) {
 }
 
 // ── a purchase's papers ───────────────────────────────────────────────────────
-const PAPER_MAX = 2400   // px: the small print of a photographed receipt stays readable
+export const PAPER_MAX = 2400   // px: the small print of a photographed receipt stays readable
 
-/** The statement of a purchase: a file as it is, a photo made smaller; dropped or picked. */
-export function Papers({ value, onChange, ctx }) {
+/** A new one, before anything else: which kind it is, one big button each. The pick opens the draft
+ *  again as that kind (a seed), so nothing is saved until something is typed. */
+export const PickKind = ({ kinds, onPick }) => (
+  <div className="rp-kinds">
+    {kinds.map(([k, label, hint]) => (
+      <button key={k} type="button" className="rp-drop rp-kind" onClick={() => onPick(k)}>
+        <b>{label}</b><span className="rl-hint">{hint}</span>
+      </button>
+    ))}
+  </div>
+)
+
+/** The kind, on the bar (where a note has its mode). */
+export const KindSelect = ({ kinds, value, onPick }) => (
+  <Select className="rl-in" steady value={value} aria-label={tr('rp_f_kind')} onChange={(e) => onPick(e.target.value)}>
+    {kinds.map(([k, label]) => <option key={k} value={k}>{label}</option>)}
+  </Select>
+)
+
+/** Files of a purchase: a file as it is, a photo made smaller; dropped or picked. */
+export function Papers({ value, onChange, ctx, hint = tr('rp_paper_hint') }) {
   const list = Array.isArray(value) ? value : []
   const pick = useRef(null)
   const [busy, setBusy] = useState(0)
   const [over, setOver] = useState(false)
+  const [all, setAll] = useState(false)
   const now = useRef(list)   // as in Photos: what was removed meanwhile stays removed
   now.current = list
+  const put = (it) => { now.current = [...now.current, it]; onChange(now.current) }   // as in Photos
   const add = async (picked) => {
     const files = [...(picked || [])]
-    const got = []
+    setAll(true)
     setBusy(files.length)
     for (const f of files) {
       try {
-        // A picture this browser cannot read goes up as it is; the service says no if it is not one it keeps.
+        // A picture this browser cannot read goes up as it is.
         const small = f.type.startsWith('image/') ? await shrink(f, PAPER_MAX).catch(() => null) : null
-        got.push(await uploadFile(small ? new File([small.blob], f.name.replace(/\.[^.]+$/, '') + '.jpg', { type: 'image/jpeg' }) : f))
+        put(await uploadFile(small ? new File([small.blob], f.name.replace(/\.[^.]+$/, '') + '.jpg', { type: 'image/jpeg' }) : f))
       } catch (err) { ctx.say?.(tr('rp_photo_failed', f.name, String(err.message || err))) }
       setBusy((n) => n - 1)
     }
-    if (got.length) onChange([...now.current, ...got])
   }
   const drop = (e) => { e.preventDefault(); setOver(false); if (!busy) add(e.dataTransfer.files) }
   return (
     <div className="rl-up rp-papers">
-      {list.map((p) => (
+      <button type="button" className={`rp-drop${over ? ' rp-over' : ''}`} disabled={busy > 0} onClick={() => pick.current?.click()}
+        onDragOver={(e) => { e.preventDefault(); setOver(true) }} onDragLeave={() => setOver(false)} onDrop={drop}>
+        <b>{busy > 0 ? tr('rp_photo_busy', busy) : tr('rp_paper_drop')}</b>
+        <span className="rl-hint">{hint}</span>
+      </button>
+      <input ref={pick} type="file" accept="image/*,.pdf,.hwp,.hwpx,.xls,.xlsx,.doc,.docx" multiple hidden
+        onChange={(e) => { add(e.target.files); e.target.value = '' }} />
+      {(all ? list : list.slice(0, MANY)).map((p) => (
         <div key={p.id} className="rl-up-row">
           {String(p.type || '').startsWith('image/')
             ? <img className="rl-up-thumb" src={uploadUrl(p)} alt="" loading="lazy" />
             : <span className="rl-up-kind">{(p.name.split('.').pop() || '').slice(0, 4)}</span>}
           <a className="rl-up-name" href={uploadUrl(p)} target="_blank" rel="noreferrer">{p.name}</a>
-          <button type="button" className="rl-btn rp-x" title={tr('rp_remove_paper')} aria-label={tr('rp_remove_paper')}
-            onClick={() => onChange(list.filter((x) => x.id !== p.id))}>×</button>
+          <RackX title={tr('rp_remove_paper')} aria-label={tr('rp_remove_paper')}
+            onClick={() => onChange(list.filter((x) => x.id !== p.id))} />
         </div>
       ))}
-      <button type="button" className={`rp-drop rp-drop-slim${over ? ' rp-over' : ''}`} disabled={busy > 0} onClick={() => pick.current?.click()}
-        onDragOver={(e) => { e.preventDefault(); setOver(true) }} onDragLeave={() => setOver(false)} onDrop={drop}>
-        <b>{busy > 0 ? tr('rp_photo_busy', busy) : tr('rp_paper_drop')}</b>
-        <span className="rl-hint">{tr('rp_paper_hint')}</span>
-      </button>
-      <input ref={pick} type="file" accept="image/*,.pdf,.hwp,.hwpx,.xls,.xlsx,.doc,.docx" multiple hidden
-        onChange={(e) => { add(e.target.files); e.target.value = '' }} />
+      <More n={list.length} all={all} setAll={setAll} />
     </div>
   )
 }
+
+/** The first photo of a purchase, small, on its line in the list. */
+// ponytail: the photo itself (~300 KB, lazy), not a thumbnail file; make those if the list gets slow
+export const Thumb = ({ p, n }) => <span className="rp-thumb"><img src={uploadUrl(p)} alt="" loading="lazy" />{n > 1 && <i>{n}</i>}</span>
 
 /** Where it was bought: earlier ones offered as you type, a web address opens. */
 export function Site(p) {
@@ -313,8 +344,58 @@ export function Site(p) {
   return <><Suggest {...p} />{at && <a className="rl-btn" href={at} target="_blank" rel="noreferrer">{tr('rp_open')}</a>}</>
 }
 
-// ── from a plan ──────────────────────────────────────────────────────────────
-const CARRY = ['activity', 'title', 'purposes', 'start', 'end', 'country', 'institution', 'traveller', 'position', 'itin', 'detail']
+// ── the parts of a long form ─────────────────────────────────────────────────
+// One speed however far it goes (the browser's own smooth scroll sets its own pace). A wheel or a touch stops it.
+const SPEED = 6   // px a ms
+/** Which part is being read: the last whose heading has come up to `top` (`heads`: [key, its top]). */
+export const partAt = (heads, top) => heads.reduce((at, [k, y]) => (y <= top + 8 ? k : at), heads[0][0])
+function glide(el, by) {
+  const from = el.scrollTop, to = Math.max(0, Math.min(from + by, el.scrollHeight - el.clientHeight))
+  cancelAnimationFrame(el.rpGlide)
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) { el.scrollTop = to; return }
+  const t0 = performance.now(), stop = () => cancelAnimationFrame(el.rpGlide)
+  const step = (t) => {
+    const gone = Math.max(0, t - t0) * SPEED, left = Math.abs(to - from) - gone
+    el.scrollTop = left > 0 ? from + Math.sign(to - from) * gone : to
+    if (left > 0) el.rpGlide = requestAnimationFrame(step)
+  }
+  el.rpGlide = requestAnimationFrame(step)
+  for (const e of ['wheel', 'touchstart']) el.addEventListener(e, stop, { once: true, passive: true })
+}
+/** The parts' names on the bar that stays at the top, the one being read underlined; pressing one brings
+ *  its heading right under the bar. */
+export function PartButtons({ parts }) {
+  const box = useRef(null), held = useRef(false)
+  const [at, setAt] = useState(parts[0][0])
+  const paneOf = () => box.current?.closest('.rl-edit')?.lastElementChild      // the fields: they scroll, the bar does not
+  const headOf = (pane, k) => pane?.querySelector(`[data-part="${k}"]`)?.closest('.rl-fv')
+  useEffect(() => {
+    const edit = box.current?.closest('.rl-edit')
+    if (!edit) return undefined
+    const look = () => {
+      const pane = paneOf()
+      if (!held.current && pane) setAt(partAt(parts.map(([k]) => [k, headOf(pane, k)?.getBoundingClientRect().top]), pane.getBoundingClientRect().top))
+    }
+    // The one pressed stays marked though the form ends before it reaches the top, until it is scrolled by hand.
+    const free = (e) => { if (!box.current?.contains(e.target)) held.current = false }
+    held.current = false
+    look()
+    const by = ['wheel', 'touchmove', 'pointerdown', 'keydown']
+    edit.addEventListener('scroll', look, { capture: true, passive: true })
+    by.forEach((e) => edit.addEventListener(e, free, { passive: true }))
+    return () => { edit.removeEventListener('scroll', look, true); by.forEach((e) => edit.removeEventListener(e, free)) }
+  }, [parts])   // eslint-disable-line react-hooks/exhaustive-deps
+  const go = (k) => () => {
+    const pane = paneOf(), head = headOf(pane, k)
+    if (!head) return
+    held.current = true
+    setAt(k)
+    glide(pane, head.getBoundingClientRect().top - pane.getBoundingClientRect().top)
+  }
+  return <span className="rp-tabs" ref={box}>{parts.map(([k, label]) => (
+    <button key={k} type="button" className={`rl-btn rp-tab${at === k ? ' on' : ''}`} aria-current={at === k || undefined}
+      title={tr('rp_go_part', label)} onClick={go(k)}>{label}</button>))}</span>
+}
 
 // ── from its activity ────────────────────────────────────────────────────────
 /** The activity (in Activities) this trip is, read for what it says. */
@@ -339,8 +420,7 @@ export function ActivityRef(p) {
   }
   const first = useRef(true)
   // Opened with an activity already (a document Activities made): what the editor's
-  // create() would have filled (who writes, the account), its plan picked for a
-  // report — pulled only when 불러오기 is pressed — and what the activity says.
+  // create() would have filled (who writes, the account), and what the activity says.
   useEffect(() => {
     if (first.current && value?.id) {
       const add = blanksFrom(rec, ctx.def?.item?.fill?.(rec, ctx.doc))
@@ -349,54 +429,41 @@ export function ActivityRef(p) {
     }
     first.current = false
   }, [])   // eslint-disable-line react-hooks/exhaustive-deps
-  // The plan, once, whenever the document holding it arrives: a plan made in
-  // Activities a moment ago may reach this page only after it opened.
-  const planTried = useRef(false)
-  useEffect(() => {
-    if (planTried.current || !value?.id) return
-    const plan = planFor(rec, ctx.doc?.reports)
-    if (plan) { planTried.current = true; patch({ plan }) }
-  }, [ctx.doc?.reports, value?.id])   // eslint-disable-line react-hooks/exhaustive-deps
   return <Edit {...p} onChange={(v) => { onChange(v); if (v?.id && v.id !== value?.id) fill(v, rec) }} />
 }
 
-/** A report's plan: pick one, and what the plan said comes in (what is written here is overwritten). */
-export function FromPlan({ value, onChange, ctx, rec, patch }) {
-  const plans = (ctx.doc?.reports || []).filter(isPlan)
-    .sort((a, b) => String(b.start || '').localeCompare(String(a.start || '')))
-  const plan = plans.find((p) => p.id === value)
-  const pull = () => {
-    if (!plan) return
-    const carried = Object.fromEntries(CARRY.map((k) => [k, structuredClone(plan[k] ?? '')]))
-    patch({ ...carried, plan: plan.id,
-      actTitle: rec.actTitle || plan.title || '', actPurpose: rec.actPurpose || [].concat(plan.purposes || []).join(', ') })
-    ctx.say?.(tr('rp_pulled', plan.title || ''))
-  }
+/** The plan of this trip still kept as a record of its own (activity.js planOf): what it says comes into
+ *  the fields empty here; nothing written is replaced, and the other record is left for the owner to delete. */
+export function OldPlan({ ctx, rec, patch }) {
+  const plan = planOf(rec, ctx.doc?.reports)
+  if (!plan) return null
+  const add = blanksFrom(rec, Object.fromEntries(Object.entries(plan).filter(([k]) => !SKIP.has(k))))
+  // written differently in the two: this record's words are the ones kept, so say which before the plan is deleted
+  const differ = ctx.def.item.fields.filter((f) => !SKIP.has(f.k) && f.store !== false && !f.get && !blank(plan[f.k]) && !(f.k in add)
+    && JSON.stringify(plan[f.k]) !== JSON.stringify(rec[f.k])).map((f) => f.label)
+  const pull = () => { patch(structuredClone(add)); ctx.say?.(tr('rp_pulled', plan.title || '')) }
   return (
     <span className="rp-fromplan">
-      <Select className="rl-in" search value={value || ''} onChange={(e) => onChange(e.target.value)}>
-        <option value="">—</option>
-        {plans.map((p) => <option key={p.id} value={p.id}>{`${p.start || ''} ${p.title || ''}`.trim() || p.id}</option>)}
-      </Select>
-      <button type="button" className="rl-btn" disabled={!plan} onClick={pull}>{tr('rp_pull')}</button>
+      <button type="button" className="rl-btn" disabled={!Object.keys(add).length} title={`${plan.start || ''} ${plan.title || ''}`.trim()} onClick={pull}>{tr('rp_pull_blank')}</button>
+      <span className="rl-hint">{[tr(Object.keys(add).length ? 'rp_old_plan_hint' : 'rp_old_plan_done'), differ.length ? tr('rp_old_plan_differ', [...new Set(differ)].join(', ')) : ''].filter(Boolean).join(' · ')}</span>
     </span>
   )
 }
 
-// ── from another of the same kind (what clone was) ───────────────────────────
-const SKIP = new Set(['id', 'createdAt', 'updatedAt', 'kind', 'plan', 'activity'])
+// ── from another trip (what clone was) ───────────────────────────────────────
+const SKIP = new Set(['id', 'createdAt', 'updatedAt', 'kind', 'plan', 'activity', 'made', 'written', 'stage'])
 
-/** Another plan (or report) like this one: pick it, and all it says comes in, here —
- *  but not which trip it is (the activity, the plan). */
-export function SameKind({ ctx, rec, patch }) {
+/** Another trip like this one: pick it, and what it says comes in, here — but not which trip it is
+ *  (the activity) nor `skip` (what came of that one: the return report's own fields). */
+export function OtherTrip({ ctx, rec, patch, skip = [] }) {
   const [id, setId] = useState('')
-  const kind = rec.kind || 'trip_plan'
-  const others = (ctx.doc?.reports || []).filter((r) => (r.kind || 'trip_plan') === kind && r.id !== rec.id)
+  const others = (ctx.doc?.reports || []).filter((r) => isTrip(r) && r.id !== rec.id)
     .sort((a, b) => String(b.start || '').localeCompare(String(a.start || '')))
   const src = others.find((r) => r.id === id)
   const pull = () => {
     if (!src) return
-    patch(Object.fromEntries(Object.entries(src).filter(([k]) => !SKIP.has(k)).map(([k, v]) => [k, structuredClone(v)])))
+    const got = blanksFrom({}, Object.fromEntries(Object.entries(src).filter(([k]) => !SKIP.has(k) && !skip.includes(k))))
+    patch(structuredClone(got))
     ctx.say?.(tr('rp_copied', src.title || ''))
   }
   return (
@@ -422,7 +489,7 @@ const periodOf = (r) => {
 }
 
 /** Trips in this document set that began earlier the same year, one row per trip
- *  (a trip's report if it has one, else its plan). */
+ *  (one with a plan of its own from before counts once). */
 export function earlierTrips(f, doc) {
   const year = String(f.start || '').slice(0, 4)
   if (!year) return []
@@ -431,7 +498,7 @@ export function earlierTrips(f, doc) {
   const byTrip = new Map()
   for (const r of mine) {
     const k = `${r.start}|${r.end}`
-    if (!byTrip.has(k) || r.kind === 'trip_report') byTrip.set(k, r)
+    if (!byTrip.has(k) || r.kind !== 'trip_plan') byTrip.set(k, r)
   }
   return [...byTrip.values()].sort((a, b) => String(a.start).localeCompare(String(b.start))).map((r) => {
     const ps = [].concat(r.purposes || []).filter(Boolean)
@@ -441,8 +508,8 @@ export function earlierTrips(f, doc) {
 }
 
 // ── the document ─────────────────────────────────────────────────────────────
-/** Save what is on screen, then ask the backend for the document and hand it over. */
-export function MakeDocument({ f, ctx }) {
+/** One of the trip's two documents (`form`), an icon on its part's heading: save what is on screen, then ask the backend for that form filled. */
+export function MakeDocument({ f, ctx, form, label }) {
   const [busy, setBusy] = useState(false)
   const make = async () => {
     if (!f.id) { ctx.say?.(tr('rp_save_first')); return }
@@ -453,7 +520,7 @@ export function MakeDocument({ f, ctx }) {
         const ok = await ctx.commit({ reports: (ctx.doc.reports || []).map((r) => (r.id === f.id ? f : r)) })
         if (!ok) throw new Error(tr('rp_not_saved'))
       }
-      const r = await fetch(`${PORTAL_BASE}/api/reports/${encodeURIComponent(f.id)}/document`, { headers: authHeaders() })
+      const r = await fetch(`${PORTAL_BASE}/api/reports/${encodeURIComponent(f.id)}/document?form=${form}`, { headers: authHeaders() })
       if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || r.status)
       const name = decodeURIComponent((r.headers.get('content-disposition') || '').split("''")[1] || 'report.hwpx')
       const a = document.createElement('a')
@@ -465,5 +532,6 @@ export function MakeDocument({ f, ctx }) {
     } catch (err) { ctx.say?.(tr('rp_make_failed', String(err.message || err))) }
     setBusy(false)
   }
-  return <button type="button" className="rl-btn rl-go" disabled={busy} onClick={make}>{busy ? tr('rp_making') : tr('rp_make')}</button>
+  return <IconButton icon="file-hwpx" className="rp-get" disabled={busy}
+    title={busy ? tr('rp_making') : `${label} · ${tr('rp_make_hint')}`} onClick={make} />
 }

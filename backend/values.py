@@ -124,11 +124,23 @@ def values(r: dict) -> dict:
             nature=r.get("nature") or "연구·조사",
             flightOut=r.get("flightOut") or "", mileOut=r.get("mileOut") or "", mileNoteOut=r.get("mileNoteOut") or "",
             flightIn=r.get("flightIn") or "", mileIn=r.get("mileIn") or "", mileNoteIn=r.get("mileNoteIn") or "",
-            actTitle=r.get("actTitle") or r.get("title") or "", actPurpose=r.get("actPurpose") or "",
+            actTitle=r.get("actTitle") or r.get("title") or "", actPurpose=r.get("actPurpose") or ", ".join(purposes),
             actDate=period(r.get("start"), r.get("end"), False), actVisit=r.get("actVisit") or "",
             actLines=lines(r.get("actLines")), insights=lines(r.get("insights")), remarks=r.get("remarks") or "-",
         )
     return out
+
+
+FORMS = ("trip_plan", "trip_report")
+
+
+def form_of(r: dict, asked: str = "") -> str:
+    """The form to fill: the one asked for, else the record's own kind from when a plan and a
+    report were two records. '' when there is none (a purchase, a form nobody made)."""
+    if r.get("kind") in ("purchase", "shelf"):
+        return ""
+    form = asked or r.get("kind") or "trip_plan"
+    return form if form in FORMS else ""
 
 
 def filename(r: dict) -> str:
@@ -158,4 +170,8 @@ if __name__ == "__main__":   # self-check: python3 values.py
     assert values({"kind": "trip_plan", "purposes": "하나"})["purposeInline"] == "하나"
     assert filename({"kind": "trip_report", "country": "일본", "institution": "RIKEN", "start": "2026-10-18", "traveller": "홍길동"}) \
         == "국외출장보고서(일본 RIKEN 202610)_홍길동.hwpx"
+    assert form_of({"kind": "trip"}, "trip_report") == form_of({"kind": "trip_report"}) == "trip_report"
+    assert form_of({"kind": "trip_report"}, "trip_plan") == form_of({}) == "trip_plan"
+    assert form_of({"kind": "purchase"}, "trip_plan") == form_of({"kind": "shelf"}, "trip_plan") == form_of({"kind": "trip"}, "../x") == form_of({"kind": "trip"}) == ""
+    assert values({"kind": "trip_report", "purposes": ["a", "b"]})["actPurpose"] == "a, b"
     print("ok")

@@ -1,7 +1,7 @@
 // node --test tests/activity.test.mjs
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { fromActivity, untouched, blanksFrom, planFor } from '../src-lilak/activity.js'
+import { fromActivity, untouched, blanksFrom, planOf } from '../src-lilak/activity.js'
 
 const act = { name: 'RIKEN PAC', start: '2026-12-08', end: '2026-12-10', tripStart: '2026-12-07', tripEnd: '2026-12-11' }
 
@@ -25,9 +25,12 @@ test('a document made elsewhere takes the fill for its empty fields only', () =>
     { traveller: '홍길동', kind: 'trip_plan' })
 })
 
-test('a report picks the plan of its activity, once', () => {
-  const plans = [{ id: 'p', kind: 'trip_plan', activity: { id: 'a' } }, { id: 'r', kind: 'trip_report', activity: { id: 'a' } }]
-  assert.equal(planFor({ kind: 'trip_report', activity: { id: 'a' } }, plans), 'p')
-  assert.equal(planFor({ kind: 'trip_report', activity: { id: 'a' }, plan: 'x' }, plans), '')
-  assert.equal(planFor({ kind: 'trip_plan', activity: { id: 'a' } }, plans), '')
+test('the plan a trip still has as a record of its own', () => {
+  const plan = { id: 'p', kind: 'trip_plan', activity: { id: 'a' } }
+  const all = [{ id: 'b', kind: 'purchase', activity: { id: 'a' } }, { id: 'r', kind: 'trip_report', activity: { id: 'a' } }, plan]
+  assert.equal(planOf({ id: 'r', kind: 'trip_report', activity: { id: 'a' } }, all), plan)
+  assert.equal(planOf({ id: 't', kind: 'trip', plan: 'p' }, all), plan)
+  assert.equal(planOf(plan, all), null)                                  // the plan itself
+  assert.equal(planOf({ id: 't', kind: 'trip' }, all), null)             // nothing ties them
+  assert.equal(planOf({ id: 'b', kind: 'purchase', activity: { id: 'a' } }, all), null)
 })

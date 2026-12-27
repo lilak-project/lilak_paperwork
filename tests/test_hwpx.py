@@ -90,6 +90,39 @@ class Fill(unittest.TestCase):
         self.assertNotIn("{{", xml)
         self.assertEqual(rows_of(xml, "숙박"), 1, "no entries: the header alone")
 
+    def test_many_photos_go_two_to_a_paragraph(self):
+        """A cell cut by the page is cut between paragraphs: in one, the pictures were drawn again on every page."""
+        xml = text_of(self.make("trip_report", TRIP, [{"data": JPEG, "w": 4, "h": 3}] * 5))
+        n = [len(p.findall("hp:run/hp:pic", {"hp": hwpx.HP})) for p in hwpx.ET.fromstring(xml).iter(hwpx.T("p"))]
+        self.assertEqual([x for x in n if x][-3:], [2, 2, 1])     # the form has two pictures of its own above
+
+    def test_a_picture_says_its_own_size_and_kind(self):
+        """One put in beside the page (the portal's MCP) has no w and h stored."""
+        png = b"\x89PNG\r\n\x1a\n" + b"\0\0\0\rIHDR" + (40).to_bytes(4, "big") + (30).to_bytes(4, "big")
+        wide = JPEG.replace(bytes.fromhex("ffc0000b0800010001"), bytes.fromhex("ffc0000b0800030004"))
+        self.assertEqual([hwpx.dims(x) for x in (JPEG, wide, png, b"\xff\xd8\xff", b"")], [(1, 1), (4, 3), (40, 30), (None, None), (None, None)])
+        z = zipfile.ZipFile(io.BytesIO(self.make("trip_report", TRIP, [{"data": png, "w": 40, "h": 30}])))
+        self.assertTrue([n for n in z.namelist() if n.endswith(".png") and z.read(n) == png])
+
+    def test_tables_are_as_tall_as_their_rows(self):
+        """The form's height left on a table stretched one row over the next heading, and cut a long cell."""
+        T = hwpx.T
+        def heights(n):
+            rows = [{"from": "2026-06-11", "text": "가" * n}]
+            doc = self.make("trip_plan", {**TRIP, "itin": rows, "detail": rows, "needs": "가" * n})
+            root = hwpx.ET.fromstring(zipfile.ZipFile(io.BytesIO(doc)).read("Contents/section0.xml"))
+            out = []
+            for tbl in root.iter(T("tbl")):
+                own = sum(max((int(c.find(T("cellSz")).get("height")) for c in tr.findall(T("tc")) if c.find(T("cellSpan")).get("rowSpan") == "1"), default=0)
+                          for tr in tbl.findall(T("tr")))
+                out.append((int(tbl.find(T("sz")).get("height")), own))
+            return out[1:4]                          # needs, itinerary, detail
+        short, long = heights(5), heights(900)
+        for sz, own in short + long:
+            self.assertEqual(sz, own)
+        self.assertLess(short[1][0], 6000)
+        self.assertGreater(long[0][0], short[0][0])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -4,9 +4,9 @@
  * (tripStart–tripEnd, else the event's start–end) → the period. Nothing typed is
  * replaced. Activities has no country, so that stays for the writer.
  */
-import { isPlan } from './purchase.js'
+import { isTrip } from './purchase.js'
 
-const blank = (v) => v == null || (Array.isArray(v) ? !v.length : !String(v).trim())
+export const blank = (v) => v == null || (Array.isArray(v) ? !v.length : !String(v).trim())
 
 export function fromActivity(rec, act, place) {
   if (!act) return {}
@@ -28,8 +28,11 @@ export function blanksFrom(rec, filled) {
   return Object.fromEntries(Object.entries(filled || {}).filter(([k, v]) => !blank(v) && blank(rec?.[k])))
 }
 
-/** A report with no plan picked: the plan written for the same activity, if one is. */
-export function planFor(rec, reports) {
-  if (rec?.kind !== 'trip_report' || !blank(rec.plan) || !rec.activity?.id) return ''
-  return (reports || []).find((r) => isPlan(r) && r.activity?.id === rec.activity.id)?.id || ''
+/** The plan of this trip kept as a record of its own, from when a plan and a report were two: the one the
+ *  report was filled from, or the one of the same activity. null for a plan, and when there is none. */
+export function planOf(rec, reports) {
+  if (!isTrip(rec) || isOldPlan(rec)) return null
+  return (reports || []).find((r) => r.id !== rec.id && isOldPlan(r)
+    && (r.id === rec.plan || (!!rec.activity?.id && r.activity?.id === rec.activity.id))) || null
 }
+const isOldPlan = (r) => isTrip(r) && (r.kind || 'trip_plan') === 'trip_plan'

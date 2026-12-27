@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import copy
 import io
+import math
 import re
 import zipfile
 from xml.etree import ElementTree as ET
@@ -173,6 +174,41 @@ def _expand_rows(root: ET.Element, get) -> None:
                     addr.set("rowAddr", str(r))
 
 
+def _line_heights(header: bytes) -> dict:
+    """paraPr id → its line spacing in per cent."""
+    out = {}
+    for el in _parse(header).iter():
+        if el.tag.endswith("}paraPr"):
+            ls = next((x for x in el.iter() if x.tag.endswith("}lineSpacing")), None)
+            if ls is not None and ls.get("type") == "PERCENT":
+                out[el.get("id")] = int(ls.get("value"))
+    return out
+
+
+def _fit(tbl: ET.Element, spacing: dict) -> None:
+    """A filled table's rows as tall as their words, and its own height their sum. Left at the form's, few
+    rows are drawn stretched over what follows and long cells are cut at their last lines.
+    ponytail: lines are guessed from the characters' widths (12pt, a Latin one half as wide), not laid out."""
+    em, total = 1200, 0
+    for tr in tbl.findall(T("tr")):
+        cells = [tc for tc in tr.findall(T("tc")) if tc.find(T("cellSpan")).get("rowSpan") == "1"]
+        tall = 0
+        for tc in cells:
+            size = tc.find(T("cellSz"))
+            room = max(em, int(size.get("width")) - 1020)
+            need = 282
+            for p in tc.iter(T("p")):
+                text = _text(p)
+                bullet = 4400 if len(text) > 20 else 0      # its mark, the margins, a word carried over
+                wide = sum(em if ord(c) > 0x1100 else em * 0.55 for c in text)
+                need += max(1, math.ceil(wide / max(em, room - bullet))) * em * spacing.get(p.get("paraPrIDRef"), 160) // 100
+            tall = max(tall, int(size.get("height")), need)
+        for tc in cells:
+            tc.find(T("cellSz")).set("height", str(tall))
+        total += tall
+    tbl.find(T("sz")).set("height", str(total))
+
+
 # ── pictures ─────────────────────────────────────────────────────────────────
 _PIC = """<hp:pic xmlns:hp="{hp}" xmlns:hc="{hc}" id="{pid}" zOrder="{z}" numberingType="PICTURE" textWrap="TOP_AND_BOTTOM" textFlow="BOTH_SIDES" lock="0" dropcapstyle="None" href="" groupLevel="0" instid="{inst}" reverse="0"><hp:offset x="0" y="0"/><hp:orgSz width="{ow}" height="{oh}"/><hp:curSz width="{w}" height="{h}"/><hp:flip horizontal="0" vertical="0"/><hp:rotationInfo angle="0" centerX="{cx}" centerY="{cy}" rotateimage="1"/><hp:renderingInfo><hc:transMatrix e1="1" e2="0" e3="0" e4="0" e5="1" e6="0"/><hc:scaMatrix e1="{sx}" e2="0" e3="0" e4="0" e5="{sy}" e6="0"/><hc:rotMatrix e1="1" e2="0" e3="0" e4="0" e5="1" e6="0"/></hp:renderingInfo><hc:img binaryItemIDRef="{ref}" bright="0" contrast="0" effect="REAL_PIC" alpha="0"/><hp:imgRect><hc:pt0 x="0" y="0"/><hc:pt1 x="{ow}" y="0"/><hc:pt2 x="{ow}" y="{oh}"/><hc:pt3 x="0" y="{oh}"/></hp:imgRect><hp:imgClip left="0" right="{ow}" top="0" bottom="{oh}"/><hp:inMargin left="0" right="0" top="0" bottom="0"/><hp:imgDim dimwidth="{ow}" dimheight="{oh}"/><hp:effects/><hp:sz width="{w}" widthRelTo="ABSOLUTE" height="{h}" heightRelTo="ABSOLUTE" protect="0"/><hp:pos treatAsChar="1" affectLSpacing="0" flowWithText="1" allowOverlap="0" holdAnchorAndSO="0" vertRelTo="PARA" horzRelTo="PARA" vertAlign="TOP" horzAlign="LEFT" vertOffset="0" horzOffset="0"/><hp:outMargin left="0" right="0" top="0" bottom="0"/><hp:shapeComment>그림입니다.</hp:shapeComment></hp:pic>"""
 
@@ -201,6 +237,21 @@ def _size(v, dflt: int) -> int:
         return dflt
 
 
+def dims(data: bytes) -> tuple:
+    """(width, height) of a JPEG or PNG, from its own bytes; (None, None) when they do not say."""
+    if data.startswith(b"\x89PNG"):
+        return int.from_bytes(data[16:20], "big"), int.from_bytes(data[20:24], "big")
+    at = 2
+    while data.startswith(b"\xff\xd8") and at + 9 <= len(data) and data[at] == 0xFF:
+        if data[at + 1] == 0xFF:                    # filling
+            at += 1
+        elif 0xC0 <= data[at + 1] <= 0xCF and data[at + 1] not in (0xC4, 0xC8, 0xCC):      # the frame
+            return int.from_bytes(data[at + 7:at + 9], "big"), int.from_bytes(data[at + 5:at + 7], "big")
+        else:
+            at += 2 + int.from_bytes(data[at + 2:at + 4], "big")
+    return None, None
+
+
 def _place_photos(root: ET.Element, photos: list, add_image) -> None:
     """Swap the {{photos}} paragraph for pictures: two to a line, each half the cell (one
     alone too — across the whole cell a tall one took a page); heights keep each picture's shape."""
@@ -211,23 +262,38 @@ def _place_photos(root: ET.Element, photos: list, add_image) -> None:
         per = 2
         gap = 300
         w = (width - gap * (per - 1)) // per
-        run = p.find(T("run"))
-        for t in run.findall(T("t")):
-            run.remove(t)
+        # a paragraph for each line of pictures: a cell going on to the next page is cut between them
+        box = next(q for q in root.iter() if p in list(q))
+        bare = _with_text(p, "")
+        at = list(box).index(p)
+        tall = []                                   # each line's height
         for n, ph in enumerate(photos):
+            if n % per == 0:
+                line = p if n == 0 else copy.deepcopy(bare)
+                if n:
+                    box.insert(at + n // per, line)
+                run = line.find(T("run"))
+                for t in run.findall(T("t")):
+                    run.remove(t)
+            else:
+                ET.SubElement(run, T("t")).text = " "
             ref = add_image(ph["data"])
             pw, ph_ = _size(ph.get("w"), 4), _size(ph.get("h"), 3)
             h = w * ph_ // pw
+            if n % per == 0:
+                tall.append(h)
+            tall[-1] = max(tall[-1], h)
             ow, oh = pw * 75, ph_ * 75          # pixels → HWPUNIT at 96 dpi
             xml = _PIC.format(hp=HP, hc=HC, pid=1900000000 + n, inst=900000000 + n, z=100 + n, ow=ow, oh=oh, w=w, h=h,
                               cx=w // 2, cy=h // 2, sx=f"{w / ow:.6f}", sy=f"{h / oh:.6f}", ref=ref)
             run.append(ET.fromstring(xml))
-            if n % per == per - 1 and n < len(photos) - 1:
-                ET.SubElement(run, T("t")).append(ET.Element(T("lineBreak")))
-            elif n < len(photos) - 1:
-                ET.SubElement(run, T("t")).text = " "
+        # the cell as tall as its pictures: the form's own height, made for its samples, ran on to an empty page
+        for tr in root.iter(T("tr")):
+            if any(box in list(tc) for tc in tr.findall(T("tc"))):
+                for tc in tr.findall(T("tc")):
+                    tc.find(T("cellSz")).set("height", str(sum(tall) + 400 * len(tall) if tall else 8000))
         if not photos:
-            ET.SubElement(run, T("t")).text = ""
+            _set_text(p.find(T("run")).find(T("t")), "")
 
 
 # ── cleaning ─────────────────────────────────────────────────────────────────
@@ -262,7 +328,7 @@ def _clean(root: ET.Element) -> None:
 
 # ── the whole document ───────────────────────────────────────────────────────
 def fill(template: bytes, values: dict, photos: list | None = None) -> bytes:
-    """The template with values in; photos: [{data: jpeg bytes, w, h}] for {{photos}}."""
+    """The template with values in; photos: [{data: jpeg or png bytes, w, h}] for {{photos}}."""
     src = zipfile.ZipFile(io.BytesIO(template))
     get = lambda k: values.get(k)  # noqa: E731
     parts = {n: src.read(n) for n in src.namelist()}
@@ -276,18 +342,23 @@ def fill(template: bytes, values: dict, photos: list | None = None) -> bytes:
 
     for name in [n for n in parts if re.fullmatch(r"Contents/section\d+\.xml", n)]:
         root = _parse(parts[name])
+        lists = [t for t in root.iter(T("tbl")) if "{{*" in "".join(t.itertext())]
         _expand_rows(root, get)
         _expand_lists(root, get)
         _place_photos(root, photos or [], add_image)
         _replace_tokens(root, get)
         _clean(root)
+        spacing = _line_heights(parts["Contents/header.xml"])
+        for tbl in lists:
+            _fit(tbl, spacing)
         parts[name] = _write(root)
     if images:
         hpf = parts["Contents/content.hpf"].decode("utf-8")
-        items = "".join(f'<opf:item id="{ref}" href="BinData/{ref}.jpg" media-type="image/jpg" isEmbeded="1"/>' for ref, _ in images)
+        kind = lambda data: "png" if data.startswith(b"\x89PNG") else "jpg"  # noqa: E731
+        items = "".join(f'<opf:item id="{ref}" href="BinData/{ref}.{kind(d)}" media-type="image/{kind(d)}" isEmbeded="1"/>' for ref, d in images)
         parts["Contents/content.hpf"] = hpf.replace("</opf:manifest>", items + "</opf:manifest>").encode("utf-8")
         for ref, data in images:
-            parts[f"BinData/{ref}.jpg"] = data
+            parts[f"BinData/{ref}.{kind(data)}"] = data
     parts.pop("Preview/PrvImage.png", None)        # the form's picture of itself would show the sample
     out = io.BytesIO()
     with zipfile.ZipFile(out, "w") as z:

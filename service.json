@@ -18,10 +18,11 @@
   "capabilities": {
     "multi_project": true,
     "import_export": false,
-    "tags": true
+    "tags": true,
+    "tidy": {"reports": ["title", "actTitle", "country", "institution", "goods", "vendor", "site", "price", "memo", "links", "docs", "papers", "photos", "goodsPhotos", "inspectedPhotos", "inspectedPapers"]}
   },
   "icon": "file-text",
-  "color": "#7c2d12",
+  "color": "#1f3d30",
   "label": "paperwork",
   "open": "panel",
   "entry_project": "paperwork",

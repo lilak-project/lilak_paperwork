@@ -82,7 +82,7 @@
 .rl-btn.rp-get:hover:not(:disabled) { background: color-mix(in srgb, #fff 30%, transparent); color: var(--rk-brand-t, #fff); }
 /* a record's files as a folder (files.jsx): as tall as what it holds, a file being looked at taller */
 .rp-folder { display: flex; flex-direction: column; border: 1px solid var(--rk-edge); max-height: 70vh; }
-.rp-folder:has(.rl-fl-view) { height: 70vh; }
+.rp-folder:has(.rl-fl-view:not(.rl-fl-apart)) { height: 70vh; }
 .rp-first .rl-fl-box > .rl-fl-bar { display: none; }      /* only the first ones: no folders to go through, nothing to find among */
 .rl-browse .rl-file svg { flex: none; }
 /* the list's kind, each its colour, read on light and dark alike: a trip, a purchase, a shelf of files */

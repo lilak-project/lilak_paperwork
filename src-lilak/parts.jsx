@@ -451,7 +451,8 @@ export function OldPlan({ ctx, rec, patch }) {
 }
 
 // ── from another trip (what clone was) ───────────────────────────────────────
-const SKIP = new Set(['id', 'createdAt', 'updatedAt', 'kind', 'plan', 'activity', 'made', 'written', 'stage'])
+const SKIP = new Set(['id', 'createdAt', 'updatedAt', 'kind', 'plan', 'activity', 'made', 'written', 'planOn', 'reportOn', 'stage',
+  'bFare', 'bFee', 'bInsure', 'bMealCut', 'bMealNote', 'bRate', 'bLodging'])     // what that trip cost
 
 /** Another trip like this one: pick it, and what it says comes in, here — but not which trip it is
  *  (the activity) nor `skip` (what came of that one: the return report's own fields). */

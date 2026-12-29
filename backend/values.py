@@ -9,11 +9,13 @@ format the documents use lives here, so the form never has to be told twice:
   숙박     the days until the next row starts ("4일"); the last row "-"; a value typed
            in the row wins
   시간     6:00 / ~18:00
-  작성일   26.04.28.  (the form wraps it: (’26.04.28.))
+  작성일   26.04.28  (the form wraps it: (’26.04.28.)); not given, the day the document is made
+  소요예산 won and dollars as typed, their sums worked out here; dollars become won only with a rate.
+           Nothing typed: the form's own blanks
 """
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, datetime, timedelta, timezone
 
 DAYS = "월화수목금토일"
 
@@ -90,6 +92,70 @@ def lines(v) -> list[str]:
     return [ln.rstrip() for ln in str(v or "").split("\n")] if str(v or "").strip() else []
 
 
+def written(s) -> str:
+    return (_d(s) or datetime.now(timezone(timedelta(hours=9))).date()).strftime("%y.%m.%d")
+
+
+def _num(v) -> float | None:
+    """A typed amount; None when there is none (a record is user data)."""
+    try:
+        n = float(str(v).replace(",", ""))
+    except ValueError:
+        return None
+    return n if 0 <= n < 1e12 else None
+
+
+def _won(n) -> str:
+    return "원" if n is None else f"{int(n + 0.5):,}원"
+
+
+def _usd(n) -> str:
+    return "$" if n is None else "$" + f"{n:,.2f}".removesuffix(".00")
+
+
+def _sum(*ns) -> float | None:
+    got = [n for n in ns if n is not None]
+    return sum(got) if got else None
+
+
+BUDGET = ("bFare", "bFee", "bInsure", "bPerDay", "bMealDay", "bMealCut", "bMealNote", "bRate", "bLodging", "bGrade")
+
+
+def budget(r: dict) -> dict:
+    fare, fee, ins, per, meal, cut, rate, lodging = (_num(r.get(k)) for k in (
+        "bFare", "bFee", "bInsure", "bPerDay", "bMealDay", "bMealCut", "bRate", "bLodging"))
+    a, b = _d(r.get("start")), _d(r.get("end"))
+    n = (b - a).days + 1 if a and b and b >= a else 0
+    any_ = any(str(r.get(k) or "").strip() for k in BUDGET)
+    days = [a + timedelta(i) for i in range(n)] if any_ and n <= 100 else []
+    per_all = per * n if per is not None and n else None
+    meal_all = max(0, meal * n - (cut or 0)) if meal is not None and n else None
+    won = lambda usd: None if usd is None or not rate else int(usd * rate + 0.5)  # noqa: E731
+    air, stay, stay_won = _sum(fare, fee, ins), _sum(per_all, meal_all), _sum(won(per_all), won(meal_all))
+    total = _sum(air, stay_won, lodging)
+    left = stay is not None and stay_won is None        # dollars with no rate: said beside the won
+    minus = f" - {_usd(cut)}" if cut else ""
+    note = str(r.get("bMealNote") or "").strip()
+    day_ = lambda d: f"{d.month}월 {d.day}일"  # noqa: E731
+    return {
+        "bFare": _won(fare), "bFee": _won(fee), "bInsure": _won(ins), "bAir": _won(air),
+        "bPer": f"{_usd(per)} × {n}일 = {_usd(per_all)}" if per_all is not None else "",
+        "bMeal": f"{_usd(meal)} × {n}일{minus} = {_usd(meal_all)}" if meal_all is not None else "",
+        "bStay": _usd(stay) if left else _won(stay_won),
+        "bRate": f"{rate:,.2f}".removesuffix(".00") + "원" if rate else "원",
+        "bCard": f"∘숙박비 : {_won(lodging)}" if lodging is not None else "", "bLodging": _won(lodging),
+        "bTotal": (f"{_won(total)} + " if total is not None else "") + _usd(stay) if left else _won(total),
+        "bMeals": note or "식비(총 O식 제외) : (기내식), (조식)",
+        "bWho": r.get("traveller") or "" if any_ else "",
+        "bWhere": [x for x in (r.get("country") or "", f"({r['bGrade']})" if r.get("bGrade") else "") if x] if any_ else [],
+        "bDay1": day_(days[0]) if days else "", "bPer1": _usd(per), "bMeal1": _usd(meal),
+        # the days after the first (it stands in the row of the name); none known, the form's four blank ones
+        "bDays": [{"date": [day_(d)], "per": _usd(per) if per is not None else "", "meal": _usd(meal) if meal is not None else ""}
+                  for d in days[1:]] if days else [{"date": [""], "per": "", "meal": ""}] * 4,
+        "bPerSum": [_usd(per_all), f"({_won(won(per_all))})"], "bMealSum": [_usd(meal_all), f"({_won(won(meal_all))})"],
+    }
+
+
 def values(r: dict) -> dict:
     plan = r.get("kind") != "trip_report"
     purposes = [p for p in lines(r.get("purposes")) if p.strip()]
@@ -97,6 +163,7 @@ def values(r: dict) -> dict:
     stays = nights(itin)
     out = {
         "title": r.get("title") or "",
+        "written": written(r.get("planOn" if plan else "reportOn")),
         "purposeInline": purposes[0] if len(purposes) == 1 else "",
         "purposeLines": [f"{i}. {p}" for i, p in enumerate(purposes, 1)] if len(purposes) > 1 else [],
         "period": period(r.get("start"), r.get("end"), plan),
@@ -115,6 +182,7 @@ def values(r: dict) -> dict:
         out.update(
             needs=lines(r.get("needs")), effects=lines(r.get("effects")),
             account=r.get("account") or "",
+            **budget(r),
             prior=[{"no": str(i), "period": x.get("period") or "", "who": x.get("who") or "",
                     "places": lines(x.get("places")), "purposes": lines(x.get("purposes"))}
                    for i, x in enumerate(prior, 1)] or [{"no": "-", "period": "-", "who": "-", "places": ["-"], "purposes": ["-"]}],

@@ -148,6 +148,15 @@ def _row_key(tr: ET.Element):
     return m.group(1) if m else None
 
 
+def _number_rows(tbl: ET.Element) -> None:
+    """rowCnt and every cell's row, after rows came or went."""
+    trs = tbl.findall(T("tr"))
+    tbl.set("rowCnt", str(len(trs)))
+    for r, tr in enumerate(trs):
+        for addr in tr.iter(T("cellAddr")):
+            addr.set("rowAddr", str(r))
+
+
 def _expand_rows(root: ET.Element, get) -> None:
     for tbl in list(root.iter(T("tbl"))):
         rows = tbl.findall(T("tr"))
@@ -158,6 +167,12 @@ def _expand_rows(root: ET.Element, get) -> None:
                 continue
             entries = get(key) or []
             at = list(tbl).index(tr)
+            above = tbl.findall(T("tr"))
+            here = above.index(tr)
+            for r, up in enumerate(above[:here]):      # a cell from above that comes down past this row
+                for span in up.iter(T("cellSpan")):
+                    if r + int(span.get("rowSpan")) > here:
+                        span.set("rowSpan", str(int(span.get("rowSpan")) + len(entries) - 1))
             tbl.remove(tr)
             for n, entry in enumerate(entries):
                 row = copy.deepcopy(tr)
@@ -167,11 +182,7 @@ def _expand_rows(root: ET.Element, get) -> None:
                 tbl.insert(at + n, row)
             changed = True
         if changed:
-            trs = tbl.findall(T("tr"))
-            tbl.set("rowCnt", str(len(trs)))
-            for r, tr in enumerate(trs):
-                for addr in tr.iter(T("cellAddr")):
-                    addr.set("rowAddr", str(r))
+            _number_rows(tbl)
 
 
 def _line_heights(header: bytes) -> dict:
@@ -189,7 +200,7 @@ def _fit(tbl: ET.Element, spacing: dict) -> None:
     """A filled table's rows as tall as their words, and its own height their sum. Left at the form's, few
     rows are drawn stretched over what follows and long cells are cut at their last lines.
     ponytail: lines are guessed from the characters' widths (12pt, a Latin one half as wide), not laid out."""
-    em, total = 1200, 0
+    em, highs = 1200, []
     for tr in tbl.findall(T("tr")):
         cells = [tc for tc in tr.findall(T("tc")) if tc.find(T("cellSpan")).get("rowSpan") == "1"]
         tall = 0
@@ -205,8 +216,13 @@ def _fit(tbl: ET.Element, spacing: dict) -> None:
             tall = max(tall, int(size.get("height")), need)
         for tc in cells:
             tc.find(T("cellSz")).set("height", str(tall))
-        total += tall
-    tbl.find(T("sz")).set("height", str(total))
+        highs.append(tall)
+    for r, tr in enumerate(tbl.findall(T("tr"))):       # a cell over several rows: as tall as they are
+        for tc in tr.findall(T("tc")):
+            n = int(tc.find(T("cellSpan")).get("rowSpan"))
+            if n > 1:
+                tc.find(T("cellSz")).set("height", str(sum(highs[r:r + n])))
+    tbl.find(T("sz")).set("height", str(sum(highs)))
 
 
 # ── pictures ─────────────────────────────────────────────────────────────────

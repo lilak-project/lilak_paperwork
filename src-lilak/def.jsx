@@ -170,10 +170,22 @@ const lines = (label, rows = 4) => ({ type: 'longtext', rows, placeholder: label
 // ── a trip's fields that only one of its documents has ──
 const PLAN = [
   part('plan'),
+  { k: 'planOn', label: tr('rp_f_written'), type: 'date', search: false, hint: tr('rp_written_hint') },
   { k: 'needs', label: tr('rp_f_needs'), ...lines(tr('rp_bullets_hint')) },
   { k: 'effects', label: tr('rp_f_effects'), ...lines(tr('rp_bullets_hint')) },
   // where the money comes from, and this year's earlier trips (the annex)
   { k: 'account', label: tr('rp_f_account'), type: 'text', width: 420, placeholder: tr('rp_account_hint') },
+  // 소요예산: the backend (values.py budget) works out the sums; what is empty stays the form's own blank
+  { k: 'bFare', label: tr('rp_m_fare'), type: 'number', search: false },
+  { k: 'bFee', label: tr('rp_m_fee'), type: 'number', search: false },
+  { k: 'bInsure', label: tr('rp_m_insure'), type: 'number', search: false },
+  { k: 'bPerDay', label: tr('rp_m_per'), type: 'number', search: false },
+  { k: 'bMealDay', label: tr('rp_m_meal'), type: 'number', search: false },
+  { k: 'bMealCut', label: tr('rp_m_cut'), type: 'number', search: false },
+  { k: 'bMealNote', label: tr('rp_m_note'), type: 'text', width: 420, placeholder: tr('rp_m_note_hint') },
+  { k: 'bRate', label: tr('rp_m_rate'), type: 'number', search: false },
+  { k: 'bLodging', label: tr('rp_m_lodging'), type: 'number', search: false, hint: tr('rp_m_hint') },
+  { k: 'bGrade', label: tr('rp_m_grade'), type: 'text', width: 60, placeholder: '나' },
   { k: 'prior', label: tr('rp_f_prior'), type: DATA, search: false,
     edit: ({ value, onChange, rec, ctx }) => (
       <div className="rp-wrap">
@@ -191,6 +203,7 @@ const PLAN = [
 ]
 const REPORT = [
   part('report'),
+  { k: 'reportOn', label: tr('rp_f_written'), type: 'date', search: false, hint: tr('rp_written_hint') },
   { k: 'nature', label: tr('rp_f_nature'), type: 'select', options: NATURES, default: NATURES[0] },
   // flights, the activity, photos, what came of it
   { k: 'flightOut', label: tr('rp_f_flight_out'), type: 'text', width: 180, group: tr('rp_g_out'), placeholder: '대한항공 KE2101' },
@@ -209,7 +222,7 @@ const REPORT = [
   { k: 'remarks', label: tr('rp_f_remarks'), type: 'text', width: 520, default: '-' },
 ]
 
-const OPTIONAL = new Set(['stage', 'copyTrip', 'oldPlan', 'made', 'activity', 'actTitle', 'actPurpose', 'flightOut', 'mileOut', 'mileNoteOut', 'flightIn', 'mileIn', 'mileNoteIn', 'tags'])
+const OPTIONAL = new Set(['planOn', 'reportOn', ...PLAN.map((f) => f.k).filter((k) => /^b[A-Z]/.test(k)), 'stage', 'copyTrip', 'oldPlan', 'made', 'activity', 'actTitle', 'actPurpose', 'flightOut', 'mileOut', 'mileNoteOut', 'flightIn', 'mileIn', 'mileNoteIn', 'tags'])
 const REQUIRED_COLOR = 'var(--rk-brand, #1f3d30)'   // the service's own colour (its manifest's)
 let needed = []
 

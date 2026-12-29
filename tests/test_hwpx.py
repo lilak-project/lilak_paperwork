@@ -58,6 +58,37 @@ class Fill(unittest.TestCase):
         self.assertNotIn("markpenBegin", xml)
         self.assertNotIn("linesegarray", xml)
 
+    def test_the_day_it_was_written(self):
+        rec = {**TRIP, "planOn": "2026-12-28", "reportOn": "2027-02-10"}
+        for kind, day in (("trip_plan", "’26.12.28"), ("trip_report", "’27.02.10")):
+            self.assertIn(day, text_of(self.make(kind, rec)))
+        self.assertIn("’" + values.written(""), text_of(self.make("trip_plan", TRIP)), "not given: the day it is made")
+
+    def test_budget(self):
+        rec = {**TRIP, "bFare": "1000000", "bFee": 10000, "bPerDay": "30", "bMealDay": "49.5", "bMealCut": "16.5", "bLodging": "500000", "bGrade": "나"}
+        won = values.budget({**rec, "bRate": "1,400"})      # 7 days: 210 + 330 dollars
+        self.assertEqual((won["bPer"], won["bMeal"]), ("$30 × 7일 = $210", "$49.50 × 7일 - $16.50 = $330"))
+        self.assertEqual((won["bAir"], won["bStay"], won["bTotal"]), ("1,010,000원", "756,000원", "2,266,000원"))
+        self.assertEqual(values.budget(rec)["bTotal"], "1,510,000원 + $540", "no rate: the dollars stay dollars")
+        blank = values.budget(TRIP)
+        self.assertEqual((blank["bTotal"], blank["bStay"], blank["bPer"], blank["bWho"], len(blank["bDays"])), ("원", "원", "", "", 4))
+        self.assertEqual(values.budget({**TRIP, "bFare": "abc", "bRate": "nan", "bPerDay": "-3"})["bTotal"], "원")
+        for r, days in ((rec, 7), ({**rec, "end": rec["start"]}, 1), (TRIP, 5)):
+            root = hwpx.ET.fromstring(zipfile.ZipFile(io.BytesIO(self.make("trip_plan", r))).read("Contents/section0.xml"))
+            tbl = next(t for t in root.iter(hwpx.T("tbl")) if "출장국가" in "".join(t.itertext()))
+            trs, taken = tbl.findall(hwpx.T("tr")), set()
+            self.assertEqual((len(trs), tbl.get("rowCnt")), (2 + days + 1, str(2 + days + 1)))
+            for y, row in enumerate(trs):               # every place of the grid has one cell, and only one
+                for tc in row.findall(hwpx.T("tc")):
+                    at, span = tc.find(hwpx.T("cellAddr")), tc.find(hwpx.T("cellSpan"))
+                    self.assertEqual(at.get("rowAddr"), str(y))
+                    for dy in range(int(span.get("rowSpan"))):
+                        for dx in range(int(span.get("colSpan"))):
+                            spot = (y + dy, int(at.get("colAddr")) + dx)
+                            self.assertNotIn(spot, taken)
+                            taken.add(spot)
+            self.assertEqual(len(taken), len(trs) * 8)
+
     def test_report_with_photos(self):
         doc = self.make("trip_report", {**TRIP, "actLines": "가\n나", "insights": "# 묶음\n하나\n\n# 둘째\n둘", "flightOut": "KE1"},
                         [{"data": JPEG, "w": 4, "h": 3}, {"data": JPEG, "w": 3, "h": 4}, {"data": JPEG, "w": 4, "h": 3}])

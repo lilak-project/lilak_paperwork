@@ -106,6 +106,59 @@ def one_row(tbl, keep, tokens):
             tbl.remove(r)
 
 
+def dated(root):
+    """The day by the unit's name, under the title → {{written}}."""
+    n = 0
+    for t in find(root, "IBS 희귀").iter(T("t")):
+        t.text, k = re.subn(r"’\d\d\.\d+\.\d+", "’{{written}}", t.text or "")
+        n += k
+    assert n == 1, "one date under the title"
+
+
+def face(el, like):
+    """el's words in the face of like's."""
+    ref = next(run for run in like.iter(T("run")) if run.find(T("t")) is not None).get("charPrIDRef")
+    for run in el.iter(T("run")):
+        run.set("charPrIDRef", ref)
+
+
+def money(total, each):
+    """The plan's budget: the whole (a row an item), and the days (a row a day, what it costs in all beside them)."""
+    r = rows(total)
+    for p, tok in zip(cell_paras(cells(r[1])[2]), ("bFare", "bFee", "bInsure")):
+        say(p, H._text(p).split(":")[0] + ": {{" + tok + "}}")
+    keep_first(cells(r[1])[3], "{{bAir}}")
+    for p, tok in zip(cell_paras(cells(r[2])[2]), ("bPer", "bMeal")):
+        say(p, H._text(p).split(":")[0] + ": {{" + tok + "}}")
+    keep_first(cells(r[2])[3], "{{bStay}}")
+    say(cell_paras(cells(r[2])[4])[1], "1$ = {{bRate}}")
+    keep_first(cells(r[3])[2], "{{bCard}}")
+    keep_first(cells(r[3])[3], "{{bLodging}}")
+    keep_first(cells(r[4])[1], "{{bTotal}}")
+    r = rows(each)               # 2 heading rows, 5 days, the sum
+    first, day, last = r[2], r[3], r[7]
+    for tc, tok in zip(cells(first), ("bWho", "bDay1", "*bWhere", "bAir", "bPer1", "bLodging", "bMeal1", "bTotal")):
+        list_cell(tc, tok[1:]) if tok[0] == "*" else keep_first(tc, "{{" + tok + "}}")
+    for tc, tok in zip(cells(day), ("*@bDays.date", "@bDays.per", "@bDays.meal")):
+        list_cell(tc, tok[1:]) if tok[0] == "*" else keep_first(tc, "{{" + tok + "}}")
+    for tr in r[4:7]:
+        each.remove(tr)
+    for tc, tok in zip(cells(last)[1:], ("bAir", "*bPerSum", "bLodging", "*bMealSum")):
+        list_cell(tc, tok[1:]) if tok[0] == "*" else keep_first(tc, "{{" + tok + "}}")
+    for tc in cells(first):      # the cells down the days: three rows fewer
+        span = tc.find(T("cellSpan"))
+        if span.get("rowSpan") != "1":
+            span.set("rowSpan", str(int(span.get("rowSpan")) - 3))
+    H._number_rows(each)
+    for tr in (first, day):      # a line high, or ten days fill the page and an empty one follows
+        for tc in cells(tr):
+            tc.find(T("cellSz")).set("height", "2300")
+    # the form's examples are blue: what is filled in there is black, as the rows above it
+    r = rows(total)
+    for tc, like in zip(cells(r[3]), cells(r[2])):
+        face(tc, like)
+
+
 def section(z, name):
     return H._parse(z.read(name))
 
@@ -215,6 +268,7 @@ def report(src, out):
     s = rows(tb[5])
     list_cell(cells(s[1])[1], "insights", head=True)
     keep_first(cells(s[2])[1], "{{remarks}}")
+    dated(root)
     drop_pictures(root, {"image1", "image2"})
     parts["Contents/section0.xml"] = H._write(root)
     strip_images(z, parts, {"image1", "image2"})
@@ -242,6 +296,11 @@ def plan(src, out):
     list_cell(cells(n[2])[1], "effects")
     one_row(tb[2], 1, ["*@itin.date", "@itin.text", "@itin.nights", "@itin.note"])
     one_row(tb[3], 1, ["*@detail.date", "*@detail.time", "*@detail.lines", "@detail.note"])
+    money(tb[4], tb[5])
+    p = find(root, "- 식비(총")
+    say(p, "   - {{bMeals}}")
+    face(p, find(root, "* 합계(원)", p))
+    dated(root)
     acc = cells(rows(tb[6])[1])
     keep_first(acc[0], "{{account}}")
     parts["Contents/section0.xml"] = H._write(root)
